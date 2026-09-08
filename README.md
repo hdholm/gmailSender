@@ -1,13 +1,9 @@
 # Push email to Gmail using Import API
 
-Eventually read one or more email messages in **mbox format from standard
-input** and inserts each one directly into a Gmail mailbox via the
+Read one or more email messages in **mbox format from standard
+input** and insert each one directly into a Gmail mailbox via the
 [Gmail API `messages.import`](https://developers.google.com/gmail/api/reference/rest/v1/users.messages/import)
 endpoint — no SMTP, no sending, no "Sent" folder.
-
-For the moment it works for exactly one email message in mbox format which is
-perfectly adequate for the purpose of being a program that procmail can pipe
-messages into to deliver to gmail.
 
 ---
 
