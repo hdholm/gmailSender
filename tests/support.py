@@ -46,18 +46,20 @@ def child_env(mode="ok", audit=None, **extra):
     return env
 
 
-def run_cli(args, *, mode="ok", stdin=b"", audit=None, timeout=SUBPROCESS_TIMEOUT):
+def run_cli(args, *, mode="ok", stdin=b"", audit=None, timeout=SUBPROCESS_TIMEOUT,
+            env=None):
     """
     Run gmail_insert's main() in a subprocess with a scripted fake API.
 
     Subprocess rather than in-process so that exit codes - the whole point of
     the procmail contract - are observed exactly as procmail would see them.
+    `env` adds or overrides variables in the child's environment.
     """
     return subprocess.run(
         [sys.executable, str(DRIVER), *[str(a) for a in args]],
         input=stdin,
         capture_output=True,
-        env=child_env(mode=mode, audit=audit),
+        env=child_env(mode=mode, audit=audit, **(env or {})),
         timeout=timeout,
         cwd=str(REPO_ROOT),
     )
@@ -100,7 +102,8 @@ def read_audit(path):
     path = Path(path)
     if not path.exists():
         return []
-    return [json.loads(line) for line in path.read_text().splitlines() if line]
+    return [json.loads(line)
+            for line in path.read_text(encoding="utf-8").splitlines() if line]
 
 
 def spool_files(spool_dir):
