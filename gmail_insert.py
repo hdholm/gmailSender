@@ -928,7 +928,7 @@ def cmd_deliver(args) -> int:
     # --- Summary ------------------------------------------------------------
     log.info("[DONE] Inserted %d of %d message(s).", inserted, len(messages))
     if spooled:
-        log.warning("[DONE] Spooled i%d message(s) for user %d to %s.",
+        log.warning("[DONE] Spooled %d message(s) for user %d to %s.",
                     spooled, user_id, args.spool_dir)
     if inserted:
         log.info("       Open Gmail in your browser to see them.")
