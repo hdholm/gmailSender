@@ -235,11 +235,17 @@ def split_mbox(raw: bytes) -> list[bytes]:
     Handles two cases (only invoked when --mbox given):
       1. Proper mbox with one or more "From " separator lines.
       2. A bare RFC-2822 message with no "From " line (single message).
+
+    Each chunk runs from its "From " line up to, but not including, the
+    newline that precedes the next "From " line (the mbox blank-line
+    separator).  The last chunk runs to the end of the input, so its final
+    byte is kept even when the input has no trailing newline.  Chunks are
+    returned last-first; Gmail orders messages by date, so that is harmless.
     """
     if raw.startswith(b"From "):
         messages = []
         m_start = raw.rfind(b'\nFrom ')
-        m_end = len(raw) - 1
+        m_end = len(raw)
         while m_start != -1:
             log.debug("[INFO] Found message at %d - %d: %s", m_start, m_end,
                       raw[m_start+1:m_start+20])
@@ -921,7 +927,7 @@ def cmd_deliver(args) -> int:
             lost += 1
             results.append({"status": "error", "subject": subject,
                             "error": f"{exc} / spool failed: {spool_exc}"})
-            log.error("[FATAL] Message %d could not be spooled: {spool_exc}",
+            log.error("[FATAL] Message %d could not be spooled: %s",
                       i, spool_exc)
             log.error("[FATAL] Exiting EX_TEMPFAIL so the message is requeued.")
 

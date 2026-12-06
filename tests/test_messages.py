@@ -280,11 +280,6 @@ def test_spool_and_flush_preserve_each_sample_byte_for_byte():
 # Several messages in one mbox
 # ---------------------------------------------------------------------------
 
-def _payload_key(data: bytes) -> bytes:
-    """Compare messages ignoring the blank line that separates them."""
-    return data.rstrip(b"\n")
-
-
 def test_split_mbox_finds_every_message():
     parts = samples.multi_message_parts()
     chunks = g.split_mbox(samples.multi_message_mbox())
@@ -293,8 +288,8 @@ def test_split_mbox_finds_every_message():
     for chunk in chunks:
         support.expect(chunk.startswith(b"From "),
                        f"chunk does not start at an envelope: {chunk[:40]!r}")
-    support.expect(sorted(_payload_key(c) for c in chunks)
-                   == sorted(_payload_key(p) for p in parts),
+    # Order is not asserted: Gmail sorts by date, so delivery order is moot.
+    support.expect(sorted(chunks) == sorted(parts),
                    "split chunks are not exactly the original messages")
 
 
@@ -325,8 +320,32 @@ def test_split_mbox_leaves_single_messages_whole():
     for name, raw in each_sample():
         chunks = g.split_mbox(raw)
         support.expect(len(chunks) == 1, f"{name}: split into {len(chunks)}")
-        support.expect(_payload_key(chunks[0]) == _payload_key(raw),
+        support.expect(chunks[0] == raw,
                        f"{name}: single message altered by split_mbox")
+
+
+def test_split_mbox_keeps_the_final_byte_without_a_trailing_newline():
+    """
+    The last message used to lose its final byte.  With a trailing newline
+    that was invisible; without one it ate real content - here the closing
+    MIME boundary's "--", which would leave the message malformed.
+    """
+    parts = samples.multi_message_parts()
+    raw = samples.multi_message_mbox() + b"\n" + samples.utf8_in_ascii_part()
+    raw = raw.rstrip(b"\n")
+    support.expect(raw.endswith(b"_MIXED==--"), "fixture should end mid-line")
+    chunks = g.split_mbox(raw)
+    support.expect(len(chunks) == len(parts) + 1,
+                   f"expected {len(parts) + 1} messages, got {len(chunks)}")
+    last = [c for c in chunks if c.startswith(b"From news@shop.example.com")]
+    support.expect(len(last) == 1, "final message missing")
+    support.expect(last[0].endswith(b"_MIXED==--"),
+                   f"final bytes lost: ...{last[0][-20:]!r}")
+
+
+def test_split_mbox_keeps_a_lone_message_without_a_trailing_newline():
+    raw = samples.utf8_in_latin1_part().rstrip(b"\n")
+    support.expect(g.split_mbox(raw) == [raw], "lone message was truncated")
 
 
 def test_split_mbox_accepts_a_bare_message():
@@ -353,16 +372,9 @@ def test_cli_mbox_delivers_every_message_intact():
                    == sorted(samples.MBOX_SUBJECTS),
                    f"delivered subjects {[r['subject'] for r in rows]}")
 
-    # The audit only records a hash, so list every acceptable form of each
-    # message: exact, or differing only in how many trailing newlines (the
-    # mbox separator) were kept.
-    acceptable = set()
-    for part in parts:
-        body = without_envelope(part)
-        trimmed = _payload_key(body)
-        acceptable |= {sha256(body), sha256(trimmed), sha256(trimmed + b"\n")}
+    expected = {sha256(without_envelope(p)) for p in parts}
     for row in rows:
-        support.expect(row["sha256"] in acceptable,
+        support.expect(row["sha256"] in expected,
                        f"{row['subject']!r}: payload is not the original message")
 
 
@@ -379,8 +391,7 @@ def test_cli_mbox_spools_each_message_separately_and_flushes_them_all():
     files = support.spool_files(spool)
     support.expect(len(files) == len(parts),
                    f"expected {len(parts)} spool files, got {len(files)}")
-    support.expect(sorted(_payload_key(f.read_bytes()) for f in files)
-                   == sorted(_payload_key(p) for p in parts),
+    support.expect(sorted(f.read_bytes() for f in files) == sorted(parts),
                    "spool files are not exactly the original messages")
 
     flushed = support.run_cli(base_args(spool, tokens, "--flush"), audit=audit)
