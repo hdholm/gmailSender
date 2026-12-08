@@ -13,6 +13,9 @@ from pathlib import Path
 import support
 import gmail_insert as g
 
+# These tests exercise the spool's private helpers directly.
+# pylint: disable=protected-access
+
 META = {"from": "sender@example.com", "subject": "Test message", "attempts": 1,
         "last_error": "HTTP 500: Temporary System Problem."}
 
@@ -49,7 +52,8 @@ def test_envelope_line_is_synthesised_when_absent():
 
 def test_api_payload_strips_the_envelope_line():
     raw = support.message("Payload check")
-    payload = base64.urlsafe_b64decode(base64.urlsafe_b64encode(g.strip_envelope(raw)).decode("utf-8"))
+    encoded = base64.urlsafe_b64encode(g.strip_envelope(raw)).decode("utf-8")
+    payload = base64.urlsafe_b64decode(encoded)
     support.expect(not payload.startswith(b"From "),
                    "mbox envelope line leaked into the API payload")
     support.expect(payload.startswith(b"From: Sender"),
@@ -113,7 +117,7 @@ def test_unroutable_file_is_never_guessed_at():
     support.expect(g.spool_user(legacy, {}) is None,
                    "an unprefixed file must not resolve to a user")
     by_user, orphans = g.collect_spool(Path(spool))
-    support.expect(by_user == {}, "an unroutable file must not be grouped")
+    support.expect(not by_user, "an unroutable file must not be grouped")
     support.expect(orphans == [legacy], f"expected 1 orphan, got {orphans}")
 
 

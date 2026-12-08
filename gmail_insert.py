@@ -74,6 +74,7 @@ import sys
 import time
 import uuid
 
+from dataclasses import dataclass
 from email import message_from_bytes
 from email.message import EmailMessage
 from pathlib import Path
@@ -122,6 +123,9 @@ def _transient_exception_types() -> tuple:
         socket.gaierror,
         ssl.SSLError,
     ]
+    # Optional dependencies: imported here so a missing or broken one only
+    # narrows what is retried instead of stopping the script from loading.
+    # pylint: disable=import-outside-toplevel,broad-exception-caught
     try:                                     # pulled in by the API client
         import httplib2
         types.append(httplib2.HttpLib2Error)
@@ -214,7 +218,7 @@ def get_gmail_service(cred_id: str, *, interactive: bool = False,
 
         try:
             token_file.parent.mkdir(parents=True, exist_ok=True)
-            with open(token_file, "w") as fh:
+            with open(token_file, "w", encoding="utf-8") as fh:
                 fh.write(creds.to_json())
             os.chmod(token_file, 0o600)
             log.info("[AUTH] Token saved to %s", token_file)
@@ -257,8 +261,7 @@ def split_mbox(raw: bytes) -> list[bytes]:
         log.debug("[INFO] Found message at %d - %d: %s", m_start, m_end,
                   raw[:20])
         return messages
-    else:
-        return [raw]
+    return [raw]
 
 
 def parse_headers(raw: bytes) -> EmailMessage:
@@ -294,7 +297,8 @@ def header_text(msg: EmailMessage, name: str, default: str = "") -> str:
     try:
         value = msg.get(name)
         return default if value is None else str(value)
-    except Exception as exc:                # stdlib parser bugs vary by version
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        # The stdlib parser's failures vary by Python version.
         log.debug("[DEBUG] Structured parse of %s failed (%s); using raw value",
                   name, exc)
     raw_value = next((v for k, v in msg.raw_items()
@@ -304,8 +308,8 @@ def header_text(msg: EmailMessage, name: str, default: str = "") -> str:
     raw_value = re.sub(r"\r?\n[ \t]+", " ", str(raw_value)).strip()
     try:
         return str(email.header.make_header(email.header.decode_header(raw_value)))
-    except Exception:                       # undecodable: show it as-is
-        return raw_value
+    except Exception:  # pylint: disable=broad-exception-caught
+        return raw_value                    # undecodable: show it as-is
 
 
 def describe(raw: bytes) -> dict:
@@ -318,7 +322,8 @@ def describe(raw: bytes) -> dict:
             "date": header_text(msg, "Date", "(no date)"),
             "message-id": header_text(msg, "Message-ID"),
         }
-    except Exception as exc:                # malformed mail must still deliver
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        # Malformed mail must still deliver.
         log.warning("[WARN] Could not parse headers: %s", exc)
         return {"from": "(unparsed)", "subject": "(unparsed)",
                 "date": "", "message-id": ""}
@@ -366,8 +371,8 @@ def retry_after(exc: BaseException) -> float | None:
         return None
     try:
         value = resp.get("retry-after")
-    except Exception:
-        return None
+    except Exception:  # pylint: disable=broad-exception-caught
+        return None                         # a hint, never a reason to fail
     try:
         return max(0.0, float(value))
     except (TypeError, ValueError):
@@ -383,7 +388,7 @@ def is_retryable(exc: BaseException) -> bool:
     return False
 
 
-def insert_with_retry(service, raw: bytes, *,
+def insert_with_retry(service, raw: bytes, *,  # pylint: disable=too-many-arguments
                       max_attempts: int = DEFAULT_MAX_ATTEMPTS,
                       initial_backoff: float = DEFAULT_INITIAL_BACKOFF,
                       max_backoff: float = DEFAULT_MAX_BACKOFF,
@@ -404,7 +409,8 @@ def insert_with_retry(service, raw: bytes, *,
         attempt += 1
         try:
             return insert_message(service, raw)
-        except Exception as exc:
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            # is_retryable() decides; anything else is re-raised unchanged.
             if not is_retryable(exc):
                 raise
             if attempt >= max_attempts:
@@ -442,6 +448,7 @@ def _short(exc: BaseException) -> str:
 # ---------------------------------------------------------------------------
 
 def spool_path(spool_dir: str) -> Path:
+    """The spool directory, with ~ expanded."""
     return Path(spool_dir).expanduser()
 
 
@@ -576,11 +583,17 @@ def _unlink(path: Path) -> None:
 
 
 def acquire_flush_lock(spool_dir: str):
-    """Serialise --flush runs so overlapping cron jobs cannot double-send."""
-    import fcntl
+    """
+    Serialise --flush runs so overlapping cron jobs cannot double-send.
+
+    Returns the open lock file, which the caller holds (and closes) for the
+    whole flush, or None if another flush already holds the lock.
+    """
+    import fcntl  # pylint: disable=import-outside-toplevel  # POSIX-only; needed only by --flush
     root = spool_path(spool_dir)
     root.mkdir(parents=True, exist_ok=True)
-    fh = open(root / ".flush.lock", "w")
+    # Not a `with`: the open file *is* the lock and is returned to the caller.
+    fh = open(root / ".flush.lock", "w", encoding="utf-8")  # pylint: disable=consider-using-with
     try:
         fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError as exc:
@@ -596,6 +609,7 @@ def acquire_flush_lock(spool_dir: str):
 # ---------------------------------------------------------------------------
 
 def build_arg_parser() -> argparse.ArgumentParser:
+    """The command-line interface."""
     p = argparse.ArgumentParser(
         description="Insert mbox message(s) from stdin into Gmail via the API.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -709,6 +723,7 @@ Exit codes:
 
 
 def retry_kwargs(args) -> dict:
+    """insert_with_retry() tuning taken from the command line."""
     return {
         "max_attempts": max(1, args.max_attempts),
         "initial_backoff": args.initial_backoff,
@@ -737,6 +752,7 @@ def deliver_user(args) -> int:
 # ---------------------------------------------------------------------------
 
 def cmd_auth(args) -> int:
+    """Run the interactive OAuth flow for --user and save its token."""
     user_id = deliver_user(args)
     try:
         connect(args, user_id, interactive=True)
@@ -773,6 +789,54 @@ Returns (by_user, orphans).  Orphans are files whose user ID cannot be
     return by_user, orphans
 
 
+def flush_user(args, user_id: int, items: list) -> int:
+    """
+    Deliver one account's spooled messages with that account's credentials.
+
+    Returns how many of `items` are still spooled afterwards.  A failure is
+    recorded in the message's sidecar and the message is left in place.
+    """
+    log.warning("[FLUSH] user %d: %d message(s)", user_id, len(items))
+
+    # A broken token for one account must not stall the others.
+    try:
+        service = connect(args, user_id)
+    except AuthUnavailable as exc:
+        log.error("[FLUSH] user %d: %s", user_id, exc)
+        return len(items)
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        # Any auth failure just leaves this account's mail spooled.
+        log.error("[FLUSH] user %d: authentication failed: %s",
+                  user_id, _short(exc))
+        return len(items)
+
+    remaining = 0
+    for path, meta in items:
+        try:
+            raw = path.read_bytes()
+        except OSError as exc:
+            log.error("[ERROR] Cannot read %s: %s", path, exc)
+            remaining += 1
+            continue
+        try:
+            result = insert_with_retry(service, raw, **retry_kwargs(args))
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            # Whatever went wrong, the message stays spooled for next time.
+            remaining += 1
+            meta["user"] = user_id
+            meta["attempts"] = int(meta.get("attempts", 0)) + 1
+            meta["last_error"] = _short(exc)
+            _write_sidecar(path, meta)
+            log.error("[FLUSH] user %d: still failing: %s: %s",
+                      user_id, path.name, _short(exc))
+            continue
+        log.warning("[FLUSH] user %d: delivered %s as %s", user_id,
+                    path.name, result.get('id'))
+        _unlink(_sidecar(path))
+        _unlink(path)
+    return remaining
+
+
 def cmd_flush(args) -> int:
     """
     Drain the spool, one account at a time.
@@ -782,14 +846,14 @@ def cmd_flush(args) -> int:
     Safe to run from cron every few minutes.
     """
     root = spool_path(args.spool_dir)
-    only_user = args.user                            # None => every account
     lock = acquire_flush_lock(args.spool_dir)
     if lock is None:
         log.info("[FLUSH] Another flush is already running; nothing to do.")
         return 0
 
-    try:
-        by_user, orphans = collect_spool(root, only_user)
+    with lock:
+        # --user N restricts the run; None means every account.
+        by_user, orphans = collect_spool(root, args.user)
 
         for path in orphans:
             log.error("[FLUSH] Cannot tell which user %s belongs to; leaving" +
@@ -807,60 +871,21 @@ def cmd_flush(args) -> int:
 
         remaining = len(orphans)
         for user_id in sorted(by_user):
-            items = by_user[user_id]
-            log.warning("[FLUSH] user %d: %d message(s)", user_id, len(items))
-
-            # A broken token for one account must not stall the others.
-            try:
-                service = connect(args, user_id)
-            except AuthUnavailable as exc:
-                log.error("[FLUSH] user %d: %s", user_id, exc)
-                remaining += len(items)
-                continue
-            except Exception as exc:
-                log.error("[FLUSH] user %d: authentication failed: %s",
-                          user_id, _short(exc))
-                remaining += len(items)
-                continue
-
-            for path, meta in items:
-                try:
-                    raw = path.read_bytes()
-                except OSError as exc:
-                    log.error("[ERROR] Cannot read %s: %s", path, exc)
-                    remaining += 1
-                    continue
-                try:
-                    result = insert_with_retry(service, raw, **retry_kwargs(args))
-                except Exception as exc:
-                    remaining += 1
-                    meta["user"] = user_id
-                    meta["attempts"] = int(meta.get("attempts", 0)) + 1
-                    meta["last_error"] = _short(exc)
-                    _write_sidecar(path, meta)
-                    log.error("[FLUSH] user %d: still failing: %s: %s",
-                              user_id, path.name, _short(exc))
-                    continue
-                log.warning("[FLUSH] user %d: delivered %s as %s", user_id,
-                            path.name, result.get('id'))
-                _unlink(_sidecar(path))
-                _unlink(path)
+            remaining += flush_user(args, user_id, by_user[user_id])
 
         if remaining:
             log.error("[FLUSH] %d message(s) remain spooled in %s",
                       remaining, root)
             return EX_TEMPFAIL
         return 0
-    finally:
-        if lock is not None:
-            lock.close()
 
 
-def cmd_deliver(args) -> int:
-    # All status/diagnostic output goes to stderr so stdout stays clean JSON
-    # (useful for piping: python3 gmail_insert.py --json < msg.mbox | jq .)
+def read_messages(args) -> list[bytes] | int:
+    """
+    Read stdin and split it into messages.
 
-    # --- Read stdin ---------------------------------------------------------
+    Returns the messages, or an exit code if there is nothing to deliver.
+    """
     if sys.stdin.isatty():
         log.error("[ERROR] No input detected. Pipe an mbox file into this script.")
         log.error("  Example: python3 gmail_insert.py < message.mbox")
@@ -876,12 +901,95 @@ def cmd_deliver(args) -> int:
     if not raw_input_bytes.strip():
         log.error("[ERROR] No messages found in input.")
         return 1
-    if args.mbox:
-        messages = split_mbox(raw_input_bytes)
-    else:
-        messages = [raw_input_bytes]
-
+    messages = split_mbox(raw_input_bytes) if args.mbox else [raw_input_bytes]
     log.info("[INFO] Parsed %d message(s).\n", len(messages))
+    return messages
+
+
+@dataclass
+class Delivery:
+    """What every message in one stdin delivery shares."""
+    args: argparse.Namespace
+    user_id: int
+    service: object = None
+    auth_error: BaseException | None = None
+
+
+def connect_for_delivery(args, user_id: int):
+    """
+    Build the service for a stdin delivery.
+
+    Returns (service, error).  Authentication failures are treated exactly
+    like API failures: the caller spools the mail rather than dropping it.
+    """
+    try:
+        return connect(args, user_id), None
+    except AuthUnavailable as exc:
+        log.error("[ERROR] %s", exc)
+        return None, exc
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        # Any auth failure means "spool it", never "lose it".
+        log.error("[ERROR] Authentication failed: %s", _short(exc))
+        return None, exc
+
+
+def park_message(run: Delivery, i: int, raw: bytes, info: dict,
+                 exc: BaseException) -> dict:
+    """Handle a message Gmail did not take: spool it, or report it lost."""
+    args, user_id = run.args, run.user_id
+    subject = info["subject"]
+    if args.on_failure == "tempfail":
+        return {"status": "error", "subject": subject, "error": str(exc)}
+
+    try:
+        path = spool_message(args.spool_dir, raw,
+                             {**info, "attempts": 1,
+                              "last_error": _short(exc)},
+                             user_id)
+    except SpoolError as spool_exc:
+        log.error("[FATAL] Message %d could not be spooled: %s",
+                  i, spool_exc)
+        log.error("[FATAL] Exiting EX_TEMPFAIL so the message is requeued.")
+        return {"status": "error", "subject": subject,
+                "error": f"{exc} / spool failed: {spool_exc}"}
+
+    log.error("[SPOOL] Message %d for user %d parked at %s " +
+              "- run 'gmail_insert.py --flush' to retry",
+              i, user_id, path)
+    return {"status": "spooled", "subject": subject,
+            "user": user_id, "spool_file": str(path),
+            "error": str(exc)}
+
+
+def deliver_one(run: Delivery, i: int, raw: bytes, info: dict) -> dict:
+    """Insert one message, falling back to park_message(); returns its result."""
+    exc = run.auth_error
+    if run.service is not None:
+        try:
+            result = insert_with_retry(run.service, raw, **retry_kwargs(run.args))
+        except Exception as err:  # pylint: disable=broad-exception-caught
+            # HttpError, transport errors, anything: spool rather than lose.
+            exc = err
+        else:
+            log.info("[OK] Message %d inserted", i)
+            log.info("     Subject   : %s", info["subject"])
+            log.info("     Message ID: %s", result['id'])
+            return {"status": "ok", **result}
+
+    log.error("[ERROR] Message %d failed: %s", i, _short(exc))
+    return park_message(run, i, raw, info, exc)
+
+
+def cmd_deliver(args) -> int:
+    """
+    Deliver the message(s) on stdin, spooling any Gmail will not take.
+
+    All status/diagnostic output goes to stderr so stdout stays clean JSON
+    (useful for piping: python3 gmail_insert.py --json < msg.mbox | jq .)
+    """
+    messages = read_messages(args)
+    if isinstance(messages, int):
+        return messages
 
     # --- Summarise what was parsed ------------------------------------------
     summaries = [describe(raw) for raw in messages]
@@ -891,73 +999,16 @@ def cmd_deliver(args) -> int:
         log.info("       Date   : %s", info['date'])
     log.info("")
 
-    # --- Authenticate -------------------------------------------------------
-    # Authentication failures are treated exactly like API failures: the mail
-    # goes to the spool rather than to /dev/null.
-    user_id = deliver_user(args)
-    service = None
-    auth_error = None
-    try:
-        service = connect(args, user_id)
-    except AuthUnavailable as exc:
-        auth_error = exc
-        log.error("[ERROR] %s", exc)
-    except Exception as exc:
-        auth_error = exc
-        log.error("[ERROR] Authentication failed: %s", _short(exc))
+    run = Delivery(args, deliver_user(args))
+    run.service, run.auth_error = connect_for_delivery(args, run.user_id)
+    user_id = run.user_id
 
-    # --- Insert each message ------------------------------------------------
-    results = []
-    inserted = 0
-    spooled = 0
-    lost = 0
-
-    for i, (raw, info) in enumerate(zip(messages, summaries), start=1):
-        subject = info["subject"]
-        exc = auth_error
-        result = None
-        if service is not None:
-            try:
-                result = insert_with_retry(service, raw, **retry_kwargs(args))
-                exc = None
-            except Exception as err:         # HttpError and transport errors
-                exc = err
-
-        if result is not None:
-            inserted += 1
-            results.append({"status": "ok", **result})
-            log.info("[OK] Message %d inserted", i)
-            log.info("     Subject   : %s", subject)
-            log.info("     Message ID: %s", result['id'])
-            continue
-
-        log.error("[ERROR] Message %d failed: %s", i, _short(exc))
-
-        if args.on_failure == "tempfail":
-            lost += 1
-            results.append({"status": "error", "subject": subject,
-                            "error": str(exc)})
-            continue
-
-        try:
-            path = spool_message(args.spool_dir, raw,
-                                 {**info, "attempts": 1,
-                                  "last_error": _short(exc)},
-                                 user_id)
-            spooled += 1
-            results.append({"status": "spooled", "subject": subject,
-                            "user": user_id, "spool_file": str(path),
-                            "error": str(exc)})
-            log.error("[SPOOL] Message %d for user %d parked at %s " +
-                      "- run 'gmail_insert.py --flush' to retry",
-                      i, user_id, path)
-        except SpoolError as spool_exc:
-            lost += 1
-            results.append({"status": "error", "subject": subject,
-                            "error": f"{exc} / spool failed: {spool_exc}"})
-            log.error("[FATAL] Message %d could not be spooled: %s",
-                      i, spool_exc)
-            log.error("[FATAL] Exiting EX_TEMPFAIL so the message is requeued.")
+    results = [deliver_one(run, i, raw, info)
+               for i, (raw, info) in enumerate(zip(messages, summaries), start=1)]
+    statuses = [r["status"] for r in results]
+    inserted = statuses.count("ok")
+    spooled = statuses.count("spooled")
+    lost = statuses.count("error")
 
     # --- Summary ------------------------------------------------------------
     log.info("[DONE] Inserted %d of %d message(s).", inserted, len(messages))
@@ -980,6 +1031,7 @@ def cmd_deliver(args) -> int:
 # ---------------------------------------------------------------------------
 
 def main() -> int:
+    """Parse the command line and run the requested sub-command."""
     parser = build_arg_parser()
     args   = parser.parse_args()
 

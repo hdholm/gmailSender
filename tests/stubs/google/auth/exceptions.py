@@ -2,12 +2,12 @@
 
 
 class GoogleAuthError(Exception):
-    pass
+    """Base class, as in the real library."""
 
 
 class RefreshError(GoogleAuthError):
-    pass
+    """A token could not be refreshed."""
 
 
 class TransportError(GoogleAuthError):
-    pass
+    """A network failure while talking to the auth server."""

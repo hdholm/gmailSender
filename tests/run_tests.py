@@ -22,7 +22,7 @@ import traceback
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import support                                              # noqa: E402,F401
+import support  # noqa: E402,F401  pylint: disable=unused-import,wrong-import-position  # for its sys.path setup
 
 TEST_MODULES = ["test_retry", "test_spool", "test_cli", "test_messages"]
 
@@ -51,6 +51,7 @@ def collect(module_filters, name_filter):
 
 
 def main() -> int:
+    """Run the selected tests and report; 0 only if all of them pass."""
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("modules", nargs="*",
@@ -81,7 +82,8 @@ def main() -> int:
         except AssertionError as exc:
             failures.append((module_name, name, exc, traceback.format_exc()))
             print(f"  {RED}FAIL{RESET} {name}\n       {exc}")
-        except Exception as exc:                            # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001  pylint: disable=broad-exception-caught
+            # A crashing test is reported as an ERROR, not allowed to stop the run.
             failures.append((module_name, name, exc, traceback.format_exc()))
             print(f"  {RED}ERROR{RESET} {name}\n       "
                   f"{type(exc).__name__}: {exc}")

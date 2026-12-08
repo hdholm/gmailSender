@@ -250,7 +250,8 @@ def utf8_headers_and_odd_boundary() -> bytes:
 From bounce-ABCDEF@bounce.example.com  Mon Jun  1 15:02:47 2026
 Return-Path: <bounce-ABCDEF@bounce.example.com>
 Authentication-Results: mx.example.net;
-	dmarc=none (Policy up to you. No DMARC record found) header.from=={_encoded_word(RAW_UTF8_FROM_NAME)}
+	dmarc=none (Policy up to you. No DMARC record found)
+	header.from=={_encoded_word(RAW_UTF8_FROM_NAME)}
 From: {RAW_UTF8_FROM_NAME}
  <store@e.example.com>
 To: <recipient+store@example.net>
@@ -353,7 +354,8 @@ Content-Transfer-Encoding: 8bit
 
 Return-Path: <{sender}>
 Authentication-Results: mx.example.net;
-	spf=fail (mx.example.net: domain of example.com does not designate 2001:db8::1 as permitted sender) smtp.mailfrom={sender};
+	spf=fail (mx.example.net: domain of example.com does not designate
+	2001:db8::1 as permitted sender) smtp.mailfrom={sender};
 	dmarc=fail (Policy says to reject message) header.from=example.com
 From: {sender}
 To: recipient@example.net
