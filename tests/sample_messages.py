@@ -45,6 +45,8 @@ def _encoded_word(text: str) -> str:
 
 BRACKET_SUBJECT = "Quarterly widget survey"
 BRACKET_DISPLAY_NAME = "Widget Survey Desk"
+BRACKET_MESSAGE_ID = ("<[0123456789abcdef0123456789abcdef-ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
+                      "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567@outlook.example.com]>")
 
 
 def bracketed_ms_headers() -> bytes:
@@ -73,7 +75,7 @@ List-Unsubscribe-Post: List-Unsubscribe=One-Click
 Reply-To: survey@mail.example.com
 To: recipient@example.net
 Subject: {BRACKET_SUBJECT}
-Message-ID: <[0123456789abcdef0123456789abcdef-ABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUVWXYZ234567@outlook.example.com]>
+Message-ID: {BRACKET_MESSAGE_ID}
 Content-Type: multipart/alternative; boundary="==mix-Part.00000001_abcdefghijklmnop"
 Date: Wed, 10 Jun 2026 12:14:30 -0400
 List-Unsubscribe: <https://unsub.example.com/abc-123>

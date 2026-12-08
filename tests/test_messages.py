@@ -99,7 +99,7 @@ def test_bracketed_microsoft_addresses_keep_their_identity():
                    f"display name lost from {info['from']!r}")
     support.expect(info["subject"] == samples.BRACKET_SUBJECT,
                    f"subject was {info['subject']!r}")
-    support.expect("outlook.example.com" in info["message-id"],
+    support.expect(info["message-id"] == samples.BRACKET_MESSAGE_ID,
                    f"Message-ID mangled: {info['message-id']!r}")
 
 
