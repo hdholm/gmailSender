@@ -88,6 +88,12 @@ def test_unwritable_spool_exits_75():
          "--token-dir", str(tokens), *FAST],
         mode="always_fail", stdin=support.message("Nowhere to go"))
     support.expect(done.returncode == 75, f"expected 75, got {done.returncode}")
+    # The failure must be reported legibly: a malformed format string here
+    # once made logging print its own traceback instead of the reason.
+    support.expect(b"--- Logging error ---" not in done.stderr,
+                   "the spool-failure log line is malformed")
+    support.expect(b"[FATAL] Message 1 could not be spooled: cannot" in done.stderr,
+                   f"spool failure not reported: {done.stderr[-1000:]}")
 
 
 def test_empty_input_is_a_usage_error():

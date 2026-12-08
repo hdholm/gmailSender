@@ -13,10 +13,12 @@ Environment:
                       http:CODE     every insert raises that HTTP status
     GMAIL_TEST_AUDIT  optional path; one JSON line per successful insert,
                       recording the token file the service was built from,
-                      the subject, and the attempt number
+                      the subject, the attempt number, and the SHA-256
+                      and length of the exact bytes the API would receive
 """
 
 import base64
+import hashlib
 import json
 import os
 import sys
@@ -35,15 +37,47 @@ BACKEND_ERROR = "Temporary System Problem."                 # verbatim from issu
 _attempts = {"n": 0}
 
 
-def _record(service, raw, attempt):
+class _CaptureService:
+    """Just enough of the Gmail client to capture what import_() is sent."""
+
+    def __init__(self):
+        self.body = None
+
+    def users(self):
+        return self
+
+    def messages(self):
+        return self
+
+    def import_(self, userId=None, body=None, **kwargs):
+        self.body = body
+        return self
+
+    def execute(self):
+        return {}
+
+
+_real_insert = g.insert_message
+
+
+def api_payload(raw: bytes) -> bytes:
+    """Run the real insert_message() and decode what it would upload."""
+    capture = _CaptureService()
+    _real_insert(capture, raw)
+    return base64.urlsafe_b64decode(capture.body["raw"])
+
+
+def _record(service, raw, attempt, payload):
     if not AUDIT:
         return
     entry = {
         "token": os.path.basename(getattr(service, "token_file", None) or "?"),
         "subject": g.describe(raw)["subject"],
         "attempt": attempt,
+        "sha256": hashlib.sha256(payload).hexdigest(),
+        "length": len(payload),
     }
-    with open(AUDIT, "a") as fh:
+    with open(AUDIT, "a", encoding="utf-8") as fh:
         fh.write(json.dumps(entry) + "\n")
 
 
@@ -60,10 +94,10 @@ def fake_insert(service, raw: bytes) -> dict:
 
     # Invariant worth asserting on every delivery: the mbox envelope line
     # must never reach the API, and the payload must be valid base64url.
-    payload = base64.urlsafe_b64decode(base64.urlsafe_b64encode(g.strip_envelope(raw)).decode("utf-8"))
+    payload = api_payload(raw)
     assert not payload.startswith(b"From "), "mbox envelope leaked into API payload"
 
-    _record(service, raw, attempt)
+    _record(service, raw, attempt, payload)
     return {
         "id": f"TESTID{attempt}",
         "threadId": f"TESTTHREAD{attempt}",

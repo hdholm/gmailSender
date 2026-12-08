@@ -60,6 +60,7 @@ Setup:
 import argparse
 import base64
 import email
+import email.header
 import email.policy
 import errno
 import json
@@ -235,11 +236,17 @@ def split_mbox(raw: bytes) -> list[bytes]:
     Handles two cases (only invoked when --mbox given):
       1. Proper mbox with one or more "From " separator lines.
       2. A bare RFC-2822 message with no "From " line (single message).
+
+    Each chunk runs from its "From " line up to, but not including, the
+    newline that precedes the next "From " line (the mbox blank-line
+    separator).  The last chunk runs to the end of the input, so its final
+    byte is kept even when the input has no trailing newline.  Chunks are
+    returned last-first; Gmail orders messages by date, so that is harmless.
     """
     if raw.startswith(b"From "):
         messages = []
         m_start = raw.rfind(b'\nFrom ')
-        m_end = len(raw) - 1
+        m_end = len(raw)
         while m_start != -1:
             log.debug("[INFO] Found message at %d - %d: %s", m_start, m_end,
                       raw[m_start+1:m_start+20])
@@ -274,15 +281,42 @@ def strip_envelope(raw: bytes) -> bytes:
     return raw
 
 
+def header_text(msg: EmailMessage, name: str, default: str = "") -> str:
+    """
+    One header as text, without letting a single malformed header spoil
+    the rest.
+
+    The structured parsers behind email.policy.default reject some
+    real-world headers - Python 3.11 raises IndexError on a Microsoft-style
+    Message-ID such as <[id@host]> - so on any parser failure fall back to
+    the raw value, unfolded, with RFC 2047 encoded-words decoded.
+    """
+    try:
+        value = msg.get(name)
+        return default if value is None else str(value)
+    except Exception as exc:                # stdlib parser bugs vary by version
+        log.debug("[DEBUG] Structured parse of %s failed (%s); using raw value",
+                  name, exc)
+    raw_value = next((v for k, v in msg.raw_items()
+                      if k.lower() == name.lower()), None)
+    if raw_value is None:
+        return default
+    raw_value = re.sub(r"\r?\n[ \t]+", " ", str(raw_value)).strip()
+    try:
+        return str(email.header.make_header(email.header.decode_header(raw_value)))
+    except Exception:                       # undecodable: show it as-is
+        return raw_value
+
+
 def describe(raw: bytes) -> dict:
     """Best-effort header summary; never raises."""
     try:
         msg = parse_headers(raw)
         return {
-            "from": str(msg.get("From", "(unknown)")),
-            "subject": str(msg.get("Subject", "(no subject)")),
-            "date": str(msg.get("Date", "(no date)")),
-            "message-id": str(msg.get("Message-ID", "")),
+            "from": header_text(msg, "From", "(unknown)"),
+            "subject": header_text(msg, "Subject", "(no subject)"),
+            "date": header_text(msg, "Date", "(no date)"),
+            "message-id": header_text(msg, "Message-ID"),
         }
     except Exception as exc:                # malformed mail must still deliver
         log.warning("[WARN] Could not parse headers: %s", exc)
@@ -921,7 +955,7 @@ def cmd_deliver(args) -> int:
             lost += 1
             results.append({"status": "error", "subject": subject,
                             "error": f"{exc} / spool failed: {spool_exc}"})
-            log.error("[FATAL] Message %d could not be spooled: {spool_exc}",
+            log.error("[FATAL] Message %d could not be spooled: %s",
                       i, spool_exc)
             log.error("[FATAL] Exiting EX_TEMPFAIL so the message is requeued.")
 

@@ -24,7 +24,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import support                                              # noqa: E402,F401
 
-TEST_MODULES = ["test_retry", "test_spool", "test_cli"]
+TEST_MODULES = ["test_retry", "test_spool", "test_cli", "test_messages"]
 
 GREEN, RED, YELLOW, DIM, RESET = (
     ("\033[32m", "\033[31m", "\033[33m", "\033[2m", "\033[0m")
