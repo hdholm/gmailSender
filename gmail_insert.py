@@ -60,6 +60,7 @@ Setup:
 import argparse
 import base64
 import email
+import email.header
 import email.policy
 import errno
 import json
@@ -280,15 +281,42 @@ def strip_envelope(raw: bytes) -> bytes:
     return raw
 
 
+def header_text(msg: EmailMessage, name: str, default: str = "") -> str:
+    """
+    One header as text, without letting a single malformed header spoil
+    the rest.
+
+    The structured parsers behind email.policy.default reject some
+    real-world headers - Python 3.11 raises IndexError on a Microsoft-style
+    Message-ID such as <[id@host]> - so on any parser failure fall back to
+    the raw value, unfolded, with RFC 2047 encoded-words decoded.
+    """
+    try:
+        value = msg.get(name)
+        return default if value is None else str(value)
+    except Exception as exc:                # stdlib parser bugs vary by version
+        log.debug("[DEBUG] Structured parse of %s failed (%s); using raw value",
+                  name, exc)
+    raw_value = next((v for k, v in msg.raw_items()
+                      if k.lower() == name.lower()), None)
+    if raw_value is None:
+        return default
+    raw_value = re.sub(r"\r?\n[ \t]+", " ", str(raw_value)).strip()
+    try:
+        return str(email.header.make_header(email.header.decode_header(raw_value)))
+    except Exception:                       # undecodable: show it as-is
+        return raw_value
+
+
 def describe(raw: bytes) -> dict:
     """Best-effort header summary; never raises."""
     try:
         msg = parse_headers(raw)
         return {
-            "from": str(msg.get("From", "(unknown)")),
-            "subject": str(msg.get("Subject", "(no subject)")),
-            "date": str(msg.get("Date", "(no date)")),
-            "message-id": str(msg.get("Message-ID", "")),
+            "from": header_text(msg, "From", "(unknown)"),
+            "subject": header_text(msg, "Subject", "(no subject)"),
+            "date": header_text(msg, "Date", "(no date)"),
+            "message-id": header_text(msg, "Message-ID"),
         }
     except Exception as exc:                # malformed mail must still deliver
         log.warning("[WARN] Could not parse headers: %s", exc)

@@ -122,11 +122,35 @@ def test_every_header_of_every_sample_can_be_read():
         msg = g.parse_headers(raw)
         for key in msg.keys():
             try:
-                for value in msg.get_all(key):
-                    str(value)
+                value = g.header_text(msg, key)
             except Exception as exc:                        # noqa: BLE001
                 raise AssertionError(f"{name}: header {key!r} raised "
                                      f"{type(exc).__name__}: {exc}")
+            support.expect(isinstance(value, str),
+                           f"{name}: header {key!r} gave {type(value).__name__}")
+
+
+def test_header_text_falls_back_when_the_stdlib_parser_breaks():
+    """
+    Python 3.11's msg-id parser raises IndexError on <[id@host]>; newer
+    versions cope.  Force a parser failure on every version so the
+    fallback path is exercised everywhere, not only on 3.11.
+    """
+    msg = g.parse_headers(samples.exchange_headers())
+
+    class Broken(type(msg)):
+        def get(self, *args, **kwargs):
+            raise IndexError("list index out of range")
+
+    msg.__class__ = Broken
+    support.expect(g.header_text(msg, "Subject") == samples.EXCHANGE_SUBJECT,
+                   "raw fallback did not return the subject")
+    support.expect("Planning Team \u2013 Example" in g.header_text(msg, "From"),
+                   "raw fallback did not decode the encoded-word")
+    support.expect(g.header_text(msg, "Message-ID", "none") == "none",
+                   "absent header should give the default")
+    support.expect("\n" not in g.header_text(msg, "X-Microsoft-Antispam-Message-Info"),
+                   "folded header was not unfolded")
 
 
 def test_encoded_word_subject_with_emoji_decodes():
