@@ -13,4 +13,4 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import support                                              # noqa: E402,F401
+import support  # noqa: E402,F401  pylint: disable=unused-import,wrong-import-position  # for its sys.path setup

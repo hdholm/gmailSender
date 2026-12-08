@@ -11,6 +11,7 @@ The procmail contract under test:
     75  EX_TEMPFAIL: delivery and spooling both failed; requeue it
 """
 
+import json
 from pathlib import Path
 
 import support
@@ -19,6 +20,7 @@ FAST = ["--initial-backoff", "0.01", "--max-backoff", "0.02"]
 
 
 def base_args(spool, tokens, *extra):
+    """Common CLI arguments: private spool and tokens, fast retries."""
     return ["--spool-dir", str(spool), "--token-dir", str(tokens), *FAST, *extra]
 
 
@@ -220,7 +222,6 @@ def test_flush_retries_and_records_attempts_while_the_api_is_down():
     support.expect(len(support.spool_files(spool)) == 1,
                    "a failed flush must leave the message alone")
 
-    import json
     meta = json.loads(next(Path(spool).glob("*.json")).read_text())
     support.expect(meta["attempts"] == 2,
                    f"attempt counter should advance, got {meta['attempts']}")

@@ -1,0 +1,12 @@
+# Project pylint settings.  Run from the repository root:
+#     pylint $(git ls-files '*.py')
+
+[BASIC]
+# Test functions are named for what they check; a docstring would only
+# repeat the name.  Private helpers (_name) are exempt as usual.
+no-docstring-rgx=^(_|test_)
+
+[FORMAT]
+# gmail_insert.py is deliberately a single file, so it can be dropped next
+# to a .procmailrc and run with no installation step.
+max-module-lines=1200

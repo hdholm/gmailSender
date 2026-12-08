@@ -9,6 +9,9 @@ failures are retried, which are not, and how long we are willing to wait.
 import socket
 import ssl
 
+# support must be imported first: it puts the stubs on sys.path.  The
+# tests also exercise private helpers directly.
+# pylint: disable=wrong-import-order,protected-access
 import support                                              # noqa: F401
 import gmail_insert as g
 import httplib2
@@ -16,7 +19,10 @@ from google.auth.exceptions import TransportError
 from googleapiclient.errors import HttpError
 
 BACKEND_ERROR = "Temporary System Problem."
-NO_SLEEP = lambda seconds: None                             # noqa: E731
+
+
+def no_sleep(_seconds):
+    """Retry delays are asserted on, never actually waited for."""
 
 
 def scripted(failures, exc_factory=None, result=None):
@@ -24,7 +30,7 @@ def scripted(failures, exc_factory=None, result=None):
     exc_factory = exc_factory or (lambda: HttpError(500, BACKEND_ERROR))
     state = {"calls": 0}
 
-    def insert(service, raw):
+    def insert(_service, _raw):
         state["calls"] += 1
         if state["calls"] <= failures:
             raise exc_factory()
@@ -37,7 +43,7 @@ def test_issue_1_backend_error_is_retried_and_recovers():
     """The exact failure from the bug report must not lose the message."""
     g.insert_message, state = scripted(2)
     result = g.insert_with_retry(None, b"raw", max_attempts=5,
-                                 initial_backoff=0.001, sleep=NO_SLEEP)
+                                 initial_backoff=0.001, sleep=no_sleep)
     support.expect(result["id"] == "OK", "expected eventual success")
     support.expect(state["calls"] == 3, f"expected 3 attempts, got {state['calls']}")
 
@@ -56,7 +62,7 @@ def test_permanent_statuses_are_not_retried():
     g.insert_message, state = scripted(99, lambda: HttpError(400, "Bad Request"))
     try:
         g.insert_with_retry(None, b"raw", max_attempts=5,
-                            initial_backoff=0.001, sleep=NO_SLEEP)
+                            initial_backoff=0.001, sleep=no_sleep)
     except HttpError:
         pass
     else:
@@ -91,7 +97,7 @@ def test_gives_up_after_max_attempts():
     g.insert_message, state = scripted(99)
     try:
         g.insert_with_retry(None, b"raw", max_attempts=4,
-                            initial_backoff=0.001, sleep=NO_SLEEP)
+                            initial_backoff=0.001, sleep=no_sleep)
     except HttpError:
         pass
     else:

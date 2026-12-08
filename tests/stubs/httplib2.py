@@ -2,8 +2,8 @@
 
 
 class HttpLib2Error(Exception):
-    pass
+    """Base class, as in the real library."""
 
 
 class ServerNotFoundError(HttpLib2Error):
-    pass
+    """DNS lookup failed."""

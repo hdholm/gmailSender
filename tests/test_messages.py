@@ -27,6 +27,8 @@ import hashlib
 import json
 from pathlib import Path
 
+# support must be imported first: it puts the stubs on sys.path.
+# pylint: disable=wrong-import-order
 import support
 import gmail_insert as g
 import sample_messages as samples
@@ -39,10 +41,12 @@ CRASH_MARKERS = (b"Traceback", b"--- Logging error ---")
 
 
 def base_args(spool, tokens, *extra):
+    """Common CLI arguments: private spool and tokens, fast retries."""
     return ["--spool-dir", str(spool), "--token-dir", str(tokens), *FAST, *extra]
 
 
 def sha256(data: bytes) -> str:
+    """Hex digest, as the driver's audit log records it."""
     return hashlib.sha256(data).hexdigest()
 
 
@@ -54,6 +58,7 @@ def without_envelope(raw: bytes) -> bytes:
 
 
 def expect_clean_stderr(done, label):
+    """Fail if an exception escaped anywhere, even with a good exit code."""
     for marker in CRASH_MARKERS:
         support.expect(marker not in done.stderr,
                        f"{label}: {marker.decode()} in stderr:\n"
@@ -61,6 +66,7 @@ def expect_clean_stderr(done, label):
 
 
 def each_sample():
+    """(name, raw bytes) for every single-message fixture."""
     for name, build in samples.SINGLE_MESSAGES.items():
         yield name, build()
 
@@ -88,7 +94,7 @@ def test_describe_output_is_json_serialisable():
         try:
             round_trip = json.loads(json.dumps(info))
         except (TypeError, ValueError) as exc:
-            raise AssertionError(f"{name}: describe() not JSON-safe: {exc}")
+            raise AssertionError(f"{name}: describe() not JSON-safe: {exc}") from exc
         support.expect(round_trip == info, f"{name}: JSON round trip changed it")
 
 
@@ -125,7 +131,7 @@ def test_every_header_of_every_sample_can_be_read():
                 value = g.header_text(msg, key)
             except Exception as exc:                        # noqa: BLE001
                 raise AssertionError(f"{name}: header {key!r} raised "
-                                     f"{type(exc).__name__}: {exc}")
+                                     f"{type(exc).__name__}: {exc}") from exc
             support.expect(isinstance(value, str),
                            f"{name}: header {key!r} gave {type(value).__name__}")
 
@@ -138,8 +144,11 @@ def test_header_text_falls_back_when_the_stdlib_parser_breaks():
     """
     msg = g.parse_headers(samples.exchange_headers())
 
-    class Broken(type(msg)):
+    class Broken(type(msg)):  # pylint: disable=too-few-public-methods
+        """A message whose structured header parsing always fails."""
+
         def get(self, *args, **kwargs):
+            """What Python 3.11 does with <[id@host]>."""
             raise IndexError("list index out of range")
 
     msg.__class__ = Broken
@@ -190,7 +199,7 @@ def test_every_mime_part_can_be_decoded():
             except Exception as exc:                        # noqa: BLE001
                 raise AssertionError(
                     f"{name}: {part.get_content_type()} part raised "
-                    f"{type(exc).__name__}: {exc}")
+                    f"{type(exc).__name__}: {exc}") from exc
 
 
 def test_mislabelled_utf8_bodies_are_visible_to_the_parser():
@@ -284,7 +293,7 @@ def test_spool_and_flush_preserve_each_sample_byte_for_byte():
         try:
             meta = json.loads(sidecar.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
-            raise AssertionError(f"{name}: unreadable sidecar: {exc}")
+            raise AssertionError(f"{name}: unreadable sidecar: {exc}") from exc
         support.expect(meta["user"] == 0, f"{name}: sidecar lost the user")
 
         flushed = support.run_cli(base_args(spool, tokens, "--flush"),

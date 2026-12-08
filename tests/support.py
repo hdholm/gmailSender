@@ -46,8 +46,8 @@ def child_env(mode="ok", audit=None, **extra):
     return env
 
 
-def run_cli(args, *, mode="ok", stdin=b"", audit=None, timeout=SUBPROCESS_TIMEOUT,
-            env=None):
+def run_cli(args, *, mode="ok", stdin=b"", audit=None,  # pylint: disable=too-many-arguments
+            timeout=SUBPROCESS_TIMEOUT, env=None):
     """
     Run gmail_insert's main() in a subprocess with a scripted fake API.
 
@@ -59,6 +59,7 @@ def run_cli(args, *, mode="ok", stdin=b"", audit=None, timeout=SUBPROCESS_TIMEOU
         [sys.executable, str(DRIVER), *[str(a) for a in args]],
         input=stdin,
         capture_output=True,
+        check=False,                 # callers assert on the exit code
         env=child_env(mode=mode, audit=audit, **(env or {})),
         timeout=timeout,
         cwd=str(REPO_ROOT),
@@ -94,6 +95,7 @@ def token_dir(*user_ids):
 
 
 def audit_file():
+    """A fresh path for the driver's delivery audit log."""
     return Path(tempfile.mkdtemp(prefix="gmail_audit_")) / "audit.jsonl"
 
 
@@ -107,10 +109,12 @@ def read_audit(path):
 
 
 def spool_files(spool_dir):
+    """Spooled messages, oldest first."""
     return sorted(Path(spool_dir).glob("*.mbx"))
 
 
 def spool_names(spool_dir):
+    """File names of the spooled messages, oldest first."""
     return [p.name for p in spool_files(spool_dir)]
 
 
@@ -120,5 +124,6 @@ def json_output(completed):
 
 
 def expect(condition, message_text):
+    """Assert that works the same under run_tests.py and pytest."""
     if not condition:
         raise AssertionError(message_text)

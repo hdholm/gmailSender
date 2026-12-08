@@ -27,8 +27,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent / "stubs"))
 sys.path.insert(1, str(Path(__file__).resolve().parent.parent))
 
+# These must follow the sys.path setup above, which puts the stubs first.
+# pylint: disable=wrong-import-position,wrong-import-order
 import gmail_insert as g                                    # noqa: E402
 from googleapiclient.errors import HttpError                # noqa: E402
+# pylint: enable=wrong-import-position,wrong-import-order
 
 MODE = os.environ.get("GMAIL_TEST_MODE", "ok")
 AUDIT = os.environ.get("GMAIL_TEST_AUDIT") or None
@@ -44,16 +47,20 @@ class _CaptureService:
         self.body = None
 
     def users(self):
+        """Chainable, like the real resource."""
         return self
 
     def messages(self):
+        """Chainable, like the real resource."""
         return self
 
-    def import_(self, userId=None, body=None, **kwargs):
+    def import_(self, userId=None, body=None, **kwargs):  # pylint: disable=invalid-name,unused-argument
+        """Capture the request body; the signature mirrors the real API."""
         self.body = body
         return self
 
     def execute(self):
+        """Nothing to execute: the body has been captured."""
         return {}
 
 
@@ -82,6 +89,7 @@ def _record(service, raw, attempt, payload):
 
 
 def fake_insert(service, raw: bytes) -> dict:
+    """Stand-in for gmail_insert.insert_message(), scripted by GMAIL_TEST_MODE."""
     _attempts["n"] += 1
     attempt = _attempts["n"]
 
